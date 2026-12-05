@@ -221,17 +221,17 @@ exports.listStores = async (req, res) => {
 
     const [column, direction] = sortParams(sortBy, sortDir, SORTABLE_STORE_FIELDS, 'name');
     results.sort((a, b) => {
-      let av = a[column] ?? '';
-      let bv = b[column] ?? '';
       if (column === 'rating') {
-        av = av === null ? -1 : Number(av);
-        bv = bv === null ? -1 : Number(bv);
-      } else {
-        av = String(av).toLowerCase();
-        bv = String(bv).toLowerCase();
+        const avNum = a.rating === null ? (direction === 'ASC' ? Infinity : -Infinity) : Number(a.rating);
+        const bvNum = b.rating === null ? (direction === 'ASC' ? Infinity : -Infinity) : Number(b.rating);
+        if (avNum < bvNum) return direction === 'ASC' ? -1 : 1;
+        if (avNum > bvNum) return direction === 'ASC' ? 1 : -1;
+        return 0;
       }
-      if (av < bv) return direction === 'ASC' ? -1 : 1;
-      if (av > bv) return direction === 'ASC' ? 1 : -1;
+      const avStr = a[column] ? String(a[column]).toLowerCase() : '';
+      const bvStr = b[column] ? String(b[column]).toLowerCase() : '';
+      if (avStr < bvStr) return direction === 'ASC' ? -1 : 1;
+      if (avStr > bvStr) return direction === 'ASC' ? 1 : -1;
       return 0;
     });
 
