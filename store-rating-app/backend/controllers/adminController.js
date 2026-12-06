@@ -84,21 +84,33 @@ exports.listUsers = async (req, res) => {
       include: [{ model: Store, as: 'ownedStore', attributes: ['id', 'name'] }],
     });
 
-    // For Store Owners, attach their store's average rating
-    const results = await Promise.all(
-      users.map(async (u) => {
-        const json = u.toJSON();
-        if (json.role === 'STORE_OWNER' && json.ownedStore) {
-          const avg = await Rating.findOne({
-            where: { store_id: json.ownedStore.id },
-            attributes: [[fn('AVG', col('value')), 'avgRating']],
-            raw: true,
-          });
-          json.rating = avg?.avgRating ? Number(avg.avgRating).toFixed(2) : null;
-        }
-        return json;
-      })
-    );
+    // Gather store IDs for owners to fetch average ratings in a single query
+    const ownerStoreIds = users
+      .filter((u) => u.role === 'STORE_OWNER' && u.ownedStore)
+      .map((u) => u.ownedStore.id);
+
+    let ratingMap = {};
+    if (ownerStoreIds.length) {
+      const ratingAverages = await Rating.findAll({
+        where: { store_id: ownerStoreIds },
+        attributes: ['store_id', [fn('AVG', col('value')), 'avgRating']],
+        group: ['store_id'],
+        raw: true,
+      });
+      ratingMap = ratingAverages.reduce((acc, cur) => {
+        acc[cur.store_id] = Number(cur.avgRating).toFixed(2);
+        return acc;
+      }, {});
+    }
+
+    const results = users.map((u) => {
+      const json = u.toJSON();
+      if (json.role === 'STORE_OWNER' && json.ownedStore) {
+        const avg = ratingMap[json.ownedStore.id] ?? null;
+        json.rating = avg;
+      }
+      return json;
+    });
 
     res.json({ users: results });
   } catch (err) {
