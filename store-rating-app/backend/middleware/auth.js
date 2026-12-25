@@ -1,6 +1,12 @@
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
 
+// Ensure JWT secret is configured at startup
+if (!process.env.JWT_SECRET) {
+  // Throwing here will crash the app early, making the misconfiguration obvious
+  throw new Error('JWT_SECRET environment variable is not set');
+}
+
 // Verifies the JWT and attaches the authenticated user to req.user
 async function authenticate(req, res, next) {
   try {
@@ -11,7 +17,17 @@ async function authenticate(req, res, next) {
       return res.status(401).json({ message: 'Authentication token missing' });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    let decoded;
+    try {
+      decoded = jwt.verify(token, process.env.JWT_SECRET);
+    } catch (verifyError) {
+      // Provide a more specific message for expired tokens
+      if (verifyError.name === 'TokenExpiredError') {
+        return res.status(401).json({ message: 'Authentication token expired' });
+      }
+      return res.status(401).json({ message: 'Invalid authentication token' });
+    }
+
     const user = await User.findByPk(decoded.id, {
       attributes: { exclude: ['password'] },
     });
@@ -23,7 +39,8 @@ async function authenticate(req, res, next) {
     req.user = user;
     next();
   } catch (err) {
-    return res.status(401).json({ message: 'Invalid or expired token' });
+    // Unexpected errors
+    return res.status(500).json({ message: 'Authentication middleware error', error: err.message });
   }
 }
 
